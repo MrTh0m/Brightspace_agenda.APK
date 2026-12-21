@@ -1,0 +1,21 @@
+# Dependabot : alertes et mises à jour des dépendances (voir SECURITY.md).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    target-branch: master
+    groups:
+      capacitor:
+        patterns: ["*"]
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+      day: monday
+    target-branch: master
+    groups:
+      android:
+        patterns: ["*"]
