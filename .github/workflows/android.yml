@@ -1,0 +1,137 @@
+# Build Android de l'application, sans poste de développement.
+#
+# - Chaque pull request (Dependabot comprise) et chaque push sur master :
+#   APK de debug, non signé pour le Play Store, en artefact du build.
+# - Push sur master ou lancement manuel, quand la clé d'importation est
+#   dans les secrets du dépôt : AAB et APK de release signés, avec contrôle
+#   de l'empreinte du certificat.
+#
+# Secrets (Settings > Secrets and variables > Actions > Secrets) :
+#   ANDROID_KEYSTORE_BASE64   le fichier de la clé d'importation, en base64
+#   ANDROID_KEYSTORE_PASSWORD mot de passe du fichier
+#   ANDROID_KEY_ALIAS         alias de la clé, tel que keytool l'affiche
+#   ANDROID_KEY_PASSWORD      mot de passe de la clé (facultatif : celui du fichier sinon)
+# Variable (même page, onglet Variables) :
+#   ANDROID_UPLOAD_CERT_SHA256  empreinte SHA-256 du certificat de la clé
+#                               d'importation (Play Console > Protégé avec Play)
+
+name: Android
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debug:
+    name: APK de debug
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Dépendances
+        run: npm ci
+      - name: Synchroniser le projet Android
+        run: npx cap sync android
+      - name: Build
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: brightspace-agenda-debug-${{ github.sha }}
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+  release:
+    name: AAB et APK signés
+    if: github.event_name != 'pull_request'
+    needs: debug
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Clé absente
+        if: env.HAS_KEY != 'true'
+        run: |
+          echo "::notice::Pas de clé d'importation dans les secrets du dépôt, build signé ignoré."
+      - uses: actions/checkout@v7
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-node@v7
+        if: env.HAS_KEY == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        if: env.HAS_KEY == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v5
+        if: env.HAS_KEY == 'true'
+      - name: Dépendances et synchronisation
+        if: env.HAS_KEY == 'true'
+        run: |
+          npm ci
+          npx cap sync android
+      - name: Build signé
+        if: env.HAS_KEY == 'true'
+        working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          keystore="$RUNNER_TEMP/upload-key"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          trap 'rm -f "$keystore"' EXIT
+          chmod +x gradlew
+          ./gradlew --no-daemon bundleRelease assembleRelease \
+            -Pandroid.injected.signing.store.file="$keystore" \
+            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="${KEY_PASSWORD:-$STORE_PASSWORD}"
+      - name: Contrôle du certificat
+        if: env.HAS_KEY == 'true'
+        env:
+          EXPECTED: ${{ vars.ANDROID_UPLOAD_CERT_SHA256 }}
+        run: |
+          aab=$(ls android/app/build/outputs/bundle/release/*.aab)
+          found=$(keytool -printcert -jarfile "$aab" | sed -n 's/.*SHA256: *//p' | head -1)
+          echo "Empreinte SHA-256 du certificat de signature : $found"
+          norm() { tr -d ': \n' | tr 'a-f' 'A-F'; }
+          if [ -z "$EXPECTED" ]; then
+            echo "::warning::Variable ANDROID_UPLOAD_CERT_SHA256 absente : empreinte non contrôlée."
+          elif [ "$(printf '%s' "$found" | norm)" != "$(printf '%s' "$EXPECTED" | norm)" ]; then
+            echo "::error::Le certificat ne correspond pas à la clé d'importation déclarée dans la Play Console."
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        if: env.HAS_KEY == 'true'
+        with:
+          name: brightspace-agenda-release-${{ github.sha }}
+          path: |
+            android/app/build/outputs/bundle/release/*.aab
+            android/app/build/outputs/apk/release/*.apk
+          retention-days: 30
