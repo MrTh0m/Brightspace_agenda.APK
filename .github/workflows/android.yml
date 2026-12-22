@@ -14,6 +14,10 @@
 # Variable (même page, onglet Variables) :
 #   ANDROID_UPLOAD_CERT_SHA256  empreinte SHA-256 du certificat de la clé
 #                               d'importation (Play Console > Protégé avec Play)
+#
+# Sur master, chaque nouveau versionName (android/app/build.gradle) crée une
+# Release GitHub EN BROUILLON vX.Y avec l'AAB et l'APK signés : visible des
+# seuls membres du dépôt (l'application est payante), conservée sans limite.
 
 name: Android
 
@@ -68,6 +72,8 @@ jobs:
     needs: debug
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     env:
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
@@ -135,3 +141,26 @@ jobs:
             android/app/build/outputs/bundle/release/*.aab
             android/app/build/outputs/apk/release/*.apk
           retention-days: 30
+      - name: Release en brouillon
+        if: env.HAS_KEY == 'true' && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gradle=android/app/build.gradle
+          name=$(sed -n 's/^ *versionName "\(.*\)".*/\1/p' "$gradle")
+          code=$(sed -n 's/^ *versionCode \([0-9]*\).*/\1/p' "$gradle")
+          tag="v$name"
+          if gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -qx "$tag"; then
+            echo "La release $tag existe déjà (brouillon ou publiée) : rien à faire."
+            exit 0
+          fi
+          dir="$RUNNER_TEMP/release"; mkdir -p "$dir"
+          cp android/app/build/outputs/bundle/release/*.aab "$dir/brightspace-agenda-$name.aab"
+          cp android/app/build/outputs/apk/release/*.apk "$dir/brightspace-agenda-$name.apk"
+          gh release create "$tag" --draft --target "$GITHUB_SHA" \
+            --title "Version $name (versionCode $code)" \
+            --notes "Brouillon privé (application payante) : ne pas publier.
+          - brightspace-agenda-$name.aab : à envoyer dans la Play Console.
+          - brightspace-agenda-$name.apk : installation hors Play Store, signé avec la clé d'importation ; incompatible avec la version installée depuis le Play Store (désinstallation nécessaire)." \
+            "$dir/brightspace-agenda-$name.aab" "$dir/brightspace-agenda-$name.apk"
+          echo "::notice::Release brouillon $tag créée."
