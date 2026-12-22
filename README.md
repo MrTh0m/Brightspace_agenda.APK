@@ -197,6 +197,8 @@ Le workflow [`Android`](.github/workflows/android.yml) construit l'application s
 - chaque pull request et chaque push sur `master` produit un **APK de debug**, téléchargeable dans les artefacts du build ;
 - sur `master` (ou lancé à la main depuis l'onglet *Actions*), si la clé d'importation est dans les secrets du dépôt, il produit l'**AAB et l'APK signés** pour le Play Store, après avoir vérifié que le certificat est bien celui déclaré dans la Play Console.
 
+Sur `master`, chaque nouveau `versionName` crée aussi une **Release GitHub en brouillon** `vX.Y` avec l'AAB et l'APK signés. Un brouillon n'est visible que des membres du dépôt : l'application est payante, ne publie pas ces releases.
+
 Secrets attendus : `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` et, s'il diffère, `ANDROID_KEY_PASSWORD`. Variable : `ANDROID_UPLOAD_CERT_SHA256`. Le détail est en tête du workflow.
 
 ## 🔒 Sécurité
