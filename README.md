@@ -199,7 +199,9 @@ Le workflow [`Android`](.github/workflows/android.yml) construit l'application s
 
 Sur `master`, chaque nouveau `versionName` crée aussi une **Release GitHub en brouillon** `vX.Y` avec l'AAB et l'APK signés. Un brouillon n'est visible que des membres du dépôt : l'application est payante, ne publie pas ces releases.
 
-Secrets attendus : `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` et, s'il diffère, `ANDROID_KEY_PASSWORD`. Variable : `ANDROID_UPLOAD_CERT_SHA256`. Le détail est en tête du workflow.
+La même nouvelle version est ensuite **envoyée sur la piste de test du Play Store** (test fermé `alpha` par défaut, variable `PLAY_TRACK` ; statut `completed` ou `draft`, variable `PLAY_RELEASE_STATUS`), avec les notes de `android/release-notes/fr-FR.txt` si le fichier existe. La production n'est jamais publiée automatiquement : elle se valide dans la Play Console.
+
+Secrets attendus : `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` et, pour le Play Store, `PLAY_SERVICE_ACCOUNT_JSON`. Variable : `ANDROID_UPLOAD_CERT_SHA256`. Le détail est en tête du workflow.
 
 ## 🔒 Sécurité
 
