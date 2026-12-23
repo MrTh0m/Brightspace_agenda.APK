@@ -23,6 +23,8 @@
 #   variable PLAY_TRACK                 piste (alpha = test fermé par défaut)
 #   variable PLAY_RELEASE_STATUS        completed (défaut) ou draft
 #   fichier  android/release-notes/fr-FR.txt  notes de version (500 caractères)
+# Pour renvoyer une version (après un échec) : Actions > Android > Run workflow
+# sur master, en cochant « Renvoyer la version actuelle ».
 # La production n'est jamais publiée automatiquement.
 
 name: Android
@@ -33,6 +35,11 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      play:
+        description: "Renvoyer la version actuelle sur la piste de test du Play Store"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -175,7 +182,7 @@ jobs:
           echo "::notice::Release brouillon $tag créée."
           echo "new=true" >> "$GITHUB_OUTPUT"
       - name: Envoi sur le Play Store (piste de test)
-        if: steps.draft.outputs.new == 'true' && env.HAS_PLAY == 'true'
+        if: env.HAS_PLAY == 'true' && github.ref == 'refs/heads/master' && (steps.draft.outputs.new == 'true' || inputs.play)
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           TRACK: ${{ vars.PLAY_TRACK || 'alpha' }}
