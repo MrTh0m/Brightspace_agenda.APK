@@ -173,8 +173,10 @@ textarea { height:auto;padding:10px 12px;resize:vertical;line-height:1.5; }
   border:1px solid #e8a5a4;border-radius:8px;
   padding:10px 12px;font-size:13px;margin-top:12px;line-height:1.5;
 }
+#err-msg { white-space:pre-line; }
 .paste-zone { margin-top:14px; }
 .paste-zone label { font-size:12px;font-weight:600;color:var(--text2);display:block;margin-bottom:6px; }
+.paste-zone input { width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg2,transparent);color:var(--text);font-size:13px; }
 .paste-zone .hint {
   font-size:11px;color:var(--text3);margin-top:6px;
   background:var(--bg2);border-radius:6px;padding:8px 10px;line-height:1.6;
@@ -369,6 +371,9 @@ textarea { height:auto;padding:10px 12px;resize:vertical;line-height:1.5; }
   transition:background .15s,color .15s;
 }
 .show-more:hover { background:var(--bg2);color:var(--text); }
+.show-more.show-prev { margin-top:0;margin-bottom:10px; }
+.pill.pill-type { cursor:pointer;user-select:none; }
+.pill.pill-type:hover { filter:brightness(.95);box-shadow:0 0 0 1px currentColor inset; }
 
 /* ── Progression tab ── */
 .prog-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-bottom:28px; }
@@ -823,6 +828,7 @@ textarea { height:auto;padding:10px 12px;resize:vertical;line-height:1.5; }
             <label class="past-label" style="font-size:12px"><input type="checkbox" id="bk-grades" onchange="saveBackupFieldPrefs()"> Notes</label>
             <label class="past-label" style="font-size:12px"><input type="checkbox" id="bk-group_tags" onchange="saveBackupFieldPrefs()"> Attributions ateliers</label>
             <label class="past-label" style="font-size:12px"><input type="checkbox" id="bk-archived_courses" onchange="saveBackupFieldPrefs()"> Matières archivées</label>
+            <label class="past-label" style="font-size:12px"><input type="checkbox" id="bk-devoir_types" onchange="saveBackupFieldPrefs()"> Types de devoirs modifiés</label>
             <label class="past-label" style="font-size:12px"><input type="checkbox" id="bk-theme" onchange="saveBackupFieldPrefs()"> Thème</label>
             <label class="past-label" style="font-size:12px"><input type="checkbox" id="bk-filter_prefs" onchange="saveBackupFieldPrefs()"> Préférences de filtres</label>
             <label class="past-label" style="font-size:12px"><input type="checkbox" id="bk-notif_prefs" onchange="saveBackupFieldPrefs()"> Préférences de notifications</label>
@@ -1018,7 +1024,7 @@ textarea { height:auto;padding:10px 12px;resize:vertical;line-height:1.5; }
           <div style="font-weight:600;color:var(--text);margin-bottom:4px"><i class="ti ti-sparkles" style="font-size:12px"></i> Ce que fait cette app</div>
           <ul style="margin:0;padding-left:18px;line-height:1.6">
             <li><strong>Agenda</strong> : vue semaine combinée (devoirs, sessions, ateliers), charge par semaine, planning des cours</li>
-            <li><strong>Devoirs</strong> : suivi des rendus, case "Noté" + saisie de note inline, filtres (Passés / Rendus / Notés), compte à rebours, liens Casier/Google/Outlook</li>
+            <li><strong>Devoirs</strong> : suivi des rendus, type Individuel/Collectif modifiable d'un clic sur la pastille, case "Noté" + saisie de note inline, filtres (Passés / Rendus / Notés), compte à rebours, liens Casier/Google/Outlook</li>
             <li><strong>Live Sessions</strong> : calendrier des cours, bouton Rejoindre, sous-groupes</li>
             <li><strong>Ateliers</strong> : groupes de travail depuis ton agenda privé, attribution matière/devoir, sous-groupes manuels ou auto-détectés</li>
             <li><strong>Notes</strong> : synthèse des notes par matière (Individuels / Collectifs), moyennes par type et par matière, filtres par cours et par type, filtre "En attente"</li>
@@ -1097,6 +1103,9 @@ textarea { height:auto;padding:10px 12px;resize:vertical;line-height:1.5; }
         <textarea id="ics-paste" rows="5"
           placeholder="BEGIN:VCALENDAR&#10;VERSION:2.0&#10;..."
           oninput="tryPaste(this.value)"></textarea>
+        <label for="custom-proxy" style="margin-top:12px">Proxy perso (optionnel) :</label>
+        <input type="url" id="custom-proxy" placeholder="https://mon-proxy.workers.dev/?url={url}"
+          oninput="setCustomProxy(this.value)" autocomplete="off" spellcheck="false">
         <div class="hint">
           <strong>Récupérer le .ics :</strong> Brightspace → Agenda → icône abonnement → Télécharger le calendrier
           → ouvre avec un éditeur texte → Ctrl+A → colle ici.
@@ -1504,6 +1513,7 @@ const STORAGE_KEY      = 'bsa_ics_url_v2';
 const RENDU_KEY        = 'bsa_rendu_v1';
 const GROUP_TAGS_KEY   = 'bsa_group_tags_v1';
 const ARCHIVED_COURSES_KEY = 'bsa_archived_courses_v1';
+const DEVOIR_TYPES_KEY = 'bsa_devoir_types_v1'; // types de devoirs forcés manuellement (mode invité)
 const NOTES_SHOW_ARCHIVED_KEY = 'bsa_notes_show_archived_v1'; // préférence d'affichage, propre à cet appareil
 const THEME_KEY        = 'bsa_theme';
 const PRIVATE_ICS_KEY  = 'bsa_private_ics_url_v1';
@@ -1612,6 +1622,11 @@ function loadFilterPrefs(){
 let allGroupEvents  = [];   // Événements du calendrier privé
 let groupTagsCache  = {};   // { uid: { subject, subjectName, devoirUid } }
 let archivedCoursesCache = {}; // { courseKey: true } — matières archivées manuellement (Progression)
+let devoirTypesCache = {};     // { devoirUid: 'collectif'|'individuel' } — type forcé manuellement, prioritaire sur la détection auto
+function loadGuestDevoirTypes() {
+  try { devoirTypesCache = normalizeStateMap(JSON.parse(localStorage.getItem(DEVOIR_TYPES_KEY) || '{}')); } catch(_) { devoirTypesCache = {}; }
+}
+loadGuestDevoirTypes();
 let groupViewMode   = 'grid';
 let groupWeekOff    = 0;    // 0 = semaine courante
 
@@ -2256,12 +2271,66 @@ const DeepLink = {
   teamsUrl(teamsLink){ return `bsa://teams?url=${encodeURIComponent(teamsLink)}`; },
 };
 
-const CORS_PROXIES = [
-  u => ({ url:`${API_ORIGIN}/proxy.php?url=${encodeURIComponent(u)}`,            isJson:false }),
-  u => ({ url:`https://corsproxy.io/?url=${encodeURIComponent(u)}`,              isJson:false }),
-  u => ({ url:`https://api.allorigins.win/get?url=${encodeURIComponent(u)}`,     isJson:true  }),
-  u => ({ url:`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`,isJson:false }),
-];
+// ── Proxys CORS ─────────────────────────────────────────────────────
+// Ordre d'essai : proxy perso (réglage utilisateur) → proxys publics.
+// proxy.php et le fetch direct sont gérés dans les appelants.
+// Sur un hébergement statique (GitHub Pages), proxy.php n'existe pas :
+// un proxy perso (ex. Cloudflare Worker, voir cors-worker.js) est la voie fiable.
+const CUSTOM_PROXY_KEY = 'bsa_custom_proxy_v1';
+const IS_STATIC_HOST   = /\.github\.io$/i.test(location.hostname);
+function getCustomProxy(){ try { return (localStorage.getItem(CUSTOM_PROXY_KEY)||'').trim(); } catch(_) { return ''; } }
+function setCustomProxy(v){
+  v = (v||'').trim();
+  try { v ? localStorage.setItem(CUSTOM_PROXY_KEY, v) : localStorage.removeItem(CUSTOM_PROXY_KEY); } catch(_) {}
+}
+function buildCustomProxyUrl(tpl, u){
+  const enc = encodeURIComponent(u);
+  return tpl.includes('{url}') ? tpl.replace('{url}', enc) : tpl + (tpl.includes('?') ? '&' : '?') + 'url=' + enc;
+}
+function getCorsProxies(){
+  const list = [];
+  const custom = getCustomProxy();
+  if (/^https:\/\//i.test(custom)) list.push({ name:'Proxy perso', build:u => ({ url: buildCustomProxyUrl(custom, u), isJson:false }) });
+  list.push(
+    { name:'corsproxy.io',      build:u => ({ url:`https://corsproxy.io/?url=${encodeURIComponent(u)}`,               isJson:false }) },
+    { name:'allorigins.win',    build:u => ({ url:`https://api.allorigins.win/get?url=${encodeURIComponent(u)}`,      isJson:true  }) },
+    { name:'api.codetabs.com',  build:u => ({ url:`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`, isJson:false }) },
+  );
+  return list;
+}
+// Essaie chaque proxy et renvoie le texte ICS, ou null.
+// Le détail de chaque essai est gardé dans lastProxyReport (affiché en cas d'échec).
+let lastProxyReport = [];
+async function fetchIcsViaProxies(url){
+  lastProxyReport = [];
+  for (const px of getCorsProxies()) {
+    const t0 = performance.now();
+    const rec = { name:px.name, result:'' };
+    lastProxyReport.push(rec);
+    try {
+      const p = px.build(url);
+      const r = await fetch(p.url, {signal:AbortSignal.timeout(12000)});
+      if (!r.ok) { rec.result = 'HTTP ' + r.status; continue; }
+      const ct = r.headers.get('content-type') || '';
+      const body = p.isJson || ct.includes('json') ? ((await r.json()).contents || '') : await r.text();
+      if (body && body.includes('BEGIN:VCALENDAR')) {
+        rec.result = 'OK (' + Math.round(performance.now()-t0) + ' ms)';
+        console.table(lastProxyReport);
+        return body;
+      }
+      rec.result = 'réponse sans calendrier';
+    } catch(e) {
+      rec.result = (e && e.name === 'TimeoutError') ? 'délai dépassé (12 s)'
+                 : (e && e.name === 'AbortError')   ? 'annulé'
+                 : 'bloqué (CORS ou réseau)';
+    }
+  }
+  console.table(lastProxyReport);
+  return null;
+}
+function formatProxyReport(){
+  return lastProxyReport.length ? '\nProxys testés :\n' + lastProxyReport.map(r => `• ${r.name} : ${r.result}`).join('\n') : '';
+}
 
 let allDevoirs     = [];
 let allSessions    = [];
@@ -2274,6 +2343,10 @@ let filterGroupDisc    = 'all';   // 'all' | subject name
 let shownDevoirs   = PAGE_SIZE;
 let shownSessions  = PAGE_SIZE;
 let shownGroup     = PAGE_SIZE;
+// Nombre d'événements passés supplémentaires affichés AU-DESSUS du point d'ancrage (aujourd'hui)
+let prevDevoirs    = 0;
+let prevSessions   = 0;
+let prevGroup      = 0;
 let currentTab     = 'agenda';
 
 /* ══════════════════════════════════════════════════════════════
@@ -2404,6 +2477,7 @@ const Onboarding = {
         const tags = sd.state?.group_tags;
         groupTagsCache = normalizeStateMap(tags);
         archivedCoursesCache = normalizeStateMap(sd.state?.archived_courses);
+        devoirTypesCache = normalizeStateMap(sd.state?.devoir_types);
         if (sd.dashboard_name) { AppMeta.customName = sd.dashboard_name; updateBrand(); }
         Auth._updateUI();
         pbsSyncConfig('share', token);
@@ -2518,6 +2592,7 @@ const Auth = {
             const tags = sd.state?.group_tags;
             groupTagsCache = normalizeStateMap(tags);
             archivedCoursesCache = normalizeStateMap(sd.state?.archived_courses);
+            devoirTypesCache = normalizeStateMap(sd.state?.devoir_types);
             if (sd.dashboard_name) { AppMeta.customName = sd.dashboard_name; updateBrand(); }
             Auth._updateUI();
             pbsSyncConfig('share', cfg.shareToken);
@@ -2595,6 +2670,7 @@ const Auth = {
               const tags = sd.state?.group_tags;
               groupTagsCache = normalizeStateMap(tags);
               archivedCoursesCache = normalizeStateMap(sd.state?.archived_courses);
+              devoirTypesCache = normalizeStateMap(sd.state?.devoir_types);
               // Nom personnalisé défini par le propriétaire
               if (sd.dashboard_name) {
                 AppMeta.customName = sd.dashboard_name;
@@ -2707,6 +2783,7 @@ const Auth = {
       const arch = JSON.parse(localStorage.getItem(ARCHIVED_COURSES_KEY) || '{}');
       archivedCoursesCache = normalizeStateMap(arch);
     } catch(_) {}
+    loadGuestDevoirTypes();
     let url = '';
     try { url = localStorage.getItem(PRIVATE_ICS_KEY) || ''; } catch(_) {}
     if (url) {
@@ -2726,6 +2803,7 @@ const Auth = {
     Auth._cache = normalizeStateMap(raw);
     groupTagsCache = normalizeStateMap(d.state?.group_tags);
     archivedCoursesCache = normalizeStateMap(d.state?.archived_courses);
+    devoirTypesCache = normalizeStateMap(d.state?.devoir_types);
     Auth._gradesCache = normalizeStateMap(d.state?.grades);
     Auth._serverStateLoaded = true; // flag : état chargé depuis le serveur, sauvegardes autorisées
   },
@@ -2755,7 +2833,7 @@ const Auth = {
         const r = await apiFetch(Auth._apiBase, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
-          body:    JSON.stringify({ action: 'set_state', state: { rendus: Auth._cache, group_tags: groupTagsCache, grades: Auth._gradesCache || {}, archived_courses: archivedCoursesCache } }),
+          body:    JSON.stringify({ action: 'set_state', state: { rendus: Auth._cache, group_tags: groupTagsCache, grades: Auth._gradesCache || {}, archived_courses: archivedCoursesCache, devoir_types: devoirTypesCache } }),
         });
         if (!r.ok) toast('⚠ Sauvegarde serveur échouée, réessaie');
       } catch (_) { toast('⚠ Sauvegarde serveur impossible (réseau)'); }
@@ -3011,6 +3089,7 @@ const Auth = {
     // sessions, ateliers et attributions resteraient visibles en mode invité jusqu'au prochain
     // rechargement complet de la page.
     allDevoirs = []; allSessions = []; allGroupEvents = []; groupTagsCache = {}; archivedCoursesCache = {}; Auth._gradesCache = {};
+    loadGuestDevoirTypes(); // retour en mode invité : on reprend les types forcés stockés localement
 
     // Réinitialiser les champs URL : en mode connecté ils contiennent l'URL réelle masquée
     // dans dataset.realUrl, lue en priorité par getIcsUrl()/getPrivateIcsUrl().
@@ -3168,6 +3247,7 @@ const Auth = {
       const tags = sd.state?.group_tags;
       groupTagsCache = normalizeStateMap(tags);
       archivedCoursesCache = normalizeStateMap(sd.state?.archived_courses);
+      devoirTypesCache = normalizeStateMap(sd.state?.devoir_types);
       if (sd.dashboard_name) { AppMeta.customName = sd.dashboard_name; updateBrand(); }
       pbsSyncConfig('share', token);
       loadGroupCalendarShare();
@@ -3270,6 +3350,70 @@ function setRendu(uid, val) {
     Auth._saveServerState(); // async, fire-and-forget
   }
 }
+// Bascule manuelle du type d'un devoir (individuel ⇄ collectif) quand la détection
+// automatique (présence de "co-construction") se trompe. Si le choix revient au type
+// détecté, l'entrée est supprimée : on ne stocke que les écarts.
+function isDevoirTypeForced(uid) { return !!devoirTypesCache[uid]; }
+function toggleDevoirType(uid) {
+  if (Auth.readOnly) return;
+  const d = allDevoirs.find(x => x.UID === uid);
+  if (!d) return;
+  const next = d._type === 'individuel' ? 'collectif' : 'individuel';
+  if (next === d._autoType) delete devoirTypesCache[uid];
+  else devoirTypesCache[uid] = next;
+  if (Auth.mode === 'connected') {
+    Auth._saveServerState();
+  } else {
+    try { localStorage.setItem(DEVOIR_TYPES_KEY, JSON.stringify(devoirTypesCache)); } catch(_) {}
+  }
+  renderDevoirs();
+  renderProgression();
+  renderNotes();
+  renderStats();
+  updateBadges();
+  renderAgenda();
+  if (typeof updateWidgets === 'function') updateWidgets();
+  toast(next === 'collectif' ? 'Devoir passé en collectif' : 'Devoir passé en individuel');
+}
+
+// Fenêtre de pagination centrée sur aujourd'hui (listes Devoirs / Live Sessions / Ateliers).
+// list : événements filtrés, triés par date croissante. Le premier événement non passé sert
+// d'ancre : on affiche `shown` événements à partir de lui, et `prev` événements passés avant.
+// S'il reste moins d'une page d'événements à venir, on complète avec les passés les plus récents.
+function pageWindow(list, isPastFn, prev, shown) {
+  let anchor = list.findIndex(e => !isPastFn(e));
+  if (anchor < 0) anchor = list.length;
+  const deficit = Math.max(0, Math.min(PAGE_SIZE, list.length) - (list.length - anchor));
+  const start = Math.max(0, anchor - deficit - prev);
+  const end   = Math.min(list.length, anchor + shown);
+  return { visible: list.slice(start, end), before: start, after: list.length - end };
+}
+function showPrevBtnHtml(before, pane) {
+  return `<button class="show-more show-prev" onclick="showPrevious('${pane}')">
+      <i class="ti ti-chevrons-up"></i> Afficher ${Math.min(before,PAGE_SIZE)} précédents (${before} restants)
+    </button>`;
+}
+// Affiche 5 événements plus anciens en conservant la position de lecture : la liste
+// grandit par le haut, on compense donc le défilement de la hauteur ajoutée.
+function showPrevious(pane) {
+  const ids = { devoirs:'devoirs-list', sessions:'sessions-list', group:'group-list' };
+  const el = document.getElementById(ids[pane]);
+  const before = el ? el.scrollHeight : 0;
+  if (pane==='devoirs')  { prevDevoirs  += PAGE_SIZE; renderDevoirs(); }
+  if (pane==='sessions') { prevSessions += PAGE_SIZE; renderSessions(); }
+  if (pane==='group')    { prevGroup    += PAGE_SIZE; renderGroupList(); }
+  if (!el) return;
+  const delta = el.scrollHeight - before;
+  if (delta <= 0) return;
+  let sc = el.parentElement;
+  while (sc && sc !== document.body) {
+    const oy = getComputedStyle(sc).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && sc.scrollHeight > sc.clientHeight) break;
+    sc = sc.parentElement;
+  }
+  if (sc && sc !== document.body) sc.scrollTop += delta; else window.scrollBy(0, delta);
+}
+
 function toggleRendu(uid, isPast) {
   if (isPast || Auth.readOnly) return;
   setRendu(uid, !isRendu(uid));
@@ -3617,6 +3761,7 @@ const BACKUP_FIELDS = [
   { key: 'grades',          label: 'Notes' },
   { key: 'group_tags',      label: 'Attributions ateliers' },
   { key: 'archived_courses',label: 'Matières archivées' },
+  { key: 'devoir_types',    label: 'Types de devoirs modifiés' },
   { key: 'theme',           label: 'Thème' },
   { key: 'filter_prefs',    label: 'Préférences de filtres' },
   { key: 'notif_prefs',     label: 'Préférences de notifications' },
@@ -3693,6 +3838,7 @@ async function exportBackup(method) {
     if (Auth.mode === 'connected') backup.archived_courses = archivedCoursesCache || {};
     else try { backup.archived_courses = JSON.parse(localStorage.getItem(ARCHIVED_COURSES_KEY) || '{}'); } catch(_) { backup.archived_courses = {}; }
   }
+  if (_backupIncludes('devoir_types')) backup.devoir_types = devoirTypesCache || {};
 
   if (_backupIncludes('theme'))        backup.theme        = localStorage.getItem(THEME_KEY)        || '';
   if (_backupIncludes('filter_prefs')) backup.filter_prefs = localStorage.getItem(FILTER_PREFS_KEY) || '';
@@ -3804,6 +3950,11 @@ function confirmImportBackup() {
   if (wantKey('archived_courses') && backup.archived_courses !== undefined) {
     if (Auth.mode === 'connected') { archivedCoursesCache = backup.archived_courses; Auth._saveServerState(); }
     else try { localStorage.setItem(ARCHIVED_COURSES_KEY, JSON.stringify(backup.archived_courses)); } catch(_) {}
+  }
+  if (wantKey('devoir_types') && backup.devoir_types !== undefined) {
+    devoirTypesCache = normalizeStateMap(backup.devoir_types);
+    if (Auth.mode === 'connected') Auth._saveServerState();
+    else try { localStorage.setItem(DEVOIR_TYPES_KEY, JSON.stringify(devoirTypesCache)); } catch(_) {}
   }
   if (wantKey('theme')           && backup.theme)        try { localStorage.setItem(THEME_KEY, backup.theme); } catch(_) {}
   if (wantKey('filter_prefs')    && backup.filter_prefs) try { localStorage.setItem(FILTER_PREFS_KEY, backup.filter_prefs); } catch(_) {}
@@ -4174,6 +4325,7 @@ async function wcApplyShare() {
     const tags = sd.state?.group_tags;
     groupTagsCache = normalizeStateMap(tags);
     archivedCoursesCache = normalizeStateMap(sd.state?.archived_courses);
+    devoirTypesCache = normalizeStateMap(sd.state?.devoir_types);
     if (sd.dashboard_name) { AppMeta.customName = sd.dashboard_name; updateBrand(); }
     Auth._updateUI();
     pbsSyncConfig('share', token);
@@ -4231,6 +4383,24 @@ async function wcApplyConnected() {
 async function loadCalendar() {
   // ── Mode connecté ou share : fetch ICS côté serveur ─────────────
   if (Auth.mode === 'connected' || Auth.mode === 'share') {
+    // Si l'utilisateur vient de saisir une nouvelle URL dans le champ, la
+    // sauvegarder côté serveur avant de récupérer le calendrier. Avant ce
+    // correctif, cette branche ne faisait jamais que relire l'URL déjà
+    // enregistrée (souvent vide), sans jamais envoyer une URL nouvellement
+    // saisie : le bouton "Charger" des Paramètres ne sauvegardait donc
+    // jamais rien en mode connecté. getIcsUrl() lit dataset.realUrl en
+    // priorité, donc renvoie toujours l'URL réelle même quand le champ
+    // affiche la version masquée (readonly) d'une URL déjà enregistrée.
+    if (Auth.mode === 'connected') {
+      syncUrlFields();
+      const typedUrl = getIcsUrl();
+      if (typedUrl) {
+        try {
+          await apiFetch(Auth._apiBase, { method:'POST', headers:{'Content-Type':'application/json'},
+            body: JSON.stringify({ action:'save_ics_url', ics_url: typedUrl }) });
+        } catch(_) {}
+      }
+    }
     showLoading();
     const shareQ = Auth.mode === 'share' ? `&share=${encodeURIComponent(Auth.shareToken)}` : '';
     try {
@@ -4261,26 +4431,20 @@ async function loadCalendar() {
   let txt = null;
   // 1. Proxy local PHP (inutile en mode packagé : pas de serveur associé,
   //    le fetch direct ci-dessous est déjà natif via CapacitorHttp)
-  if (!IS_PACKAGED_APP) {
+  if (!IS_PACKAGED_APP && !IS_STATIC_HOST) {
     try { const r=await fetch(`${API_ORIGIN}/proxy.php?url=${encodeURIComponent(url)}`,{signal:AbortSignal.timeout(10000)}); if(r.ok){const t=await r.text();if(t.includes('BEGIN:VCALENDAR'))txt=t;} } catch(_) {}
   }
   // 2. Direct (requête native sans CORS si CapacitorHttp est actif)
   if (!txt) { try { const r=await fetch(url,{signal:AbortSignal.timeout(5000)}); if(r.ok){const t=await r.text();if(t.includes('BEGIN:VCALENDAR'))txt=t;} } catch(_) {} }
-  // 3. Proxies publics (fallback web uniquement ; inutile en mode packagé)
-  if (!txt && !IS_PACKAGED_APP) {
-    for (const pFn of CORS_PROXIES) {
-      try {
-        const p=pFn(url); const r=await fetch(p.url,{signal:AbortSignal.timeout(12000)}); if(!r.ok)continue;
-        const ct=r.headers.get('content-type')||'';
-        const body=p.isJson||ct.includes('json')?((await r.json()).contents||''):await r.text();
-        if(body&&body.includes('BEGIN:VCALENDAR')){txt=body;break;}
-      } catch(_) {}
-    }
-  }
-  if (!txt) { showError('Impossible de charger le calendrier automatiquement. Vérifie que proxy.php est bien uploadé sur le serveur, ou colle le contenu du .ics ci-dessous.'); return; }
+  // 3. Proxys (perso puis publics ; web uniquement, inutile en mode packagé)
+  if (!txt && !IS_PACKAGED_APP) txt = await fetchIcsViaProxies(url);
+  if (!txt) { showError(IS_STATIC_HOST
+    ? 'Impossible de charger le calendrier : les proxys publics sont indisponibles et proxy.php n\'existe pas sur GitHub Pages. Renseigne un proxy perso ci-dessous, ou colle le contenu du .ics.' + formatProxyReport()
+    : 'Impossible de charger le calendrier automatiquement. Vérifie que proxy.php est bien uploadé sur le serveur, ou colle le contenu du .ics ci-dessous.' + formatProxyReport()); return; }
   processICS(txt);
 }
 
+(function(){ const el=document.getElementById('custom-proxy'); if(el) el.value=getCustomProxy(); })();
 function tryPaste(val){if(val.includes('BEGIN:VCALENDAR')){hideError();processICS(val);}}
 
 // ── Widget payload ──────────────────────────────────────────────────
@@ -4475,11 +4639,11 @@ function processICS(txt) {
     let courseName=locIsName?loc:(ci.name||'');
     const courseCode=ci.code;
     if(!courseName&&courseCode&&courseCodeMap[courseCode])courseName=courseCodeMap[courseCode];
-    return{...ev,_date:parseDt(ev.DTSTART)||parseDt(ev.DTEND),_dateEnd:parseDt(ev.DTEND),_type:getType(ev),_title:cleanDevoirTitle(ev.SUMMARY||''),_courseCode:courseCode,_courseName:courseName,_casierUrl:bsUrls.casierUrl,_eventUrl:bsUrls.eventUrl};
+    return{...ev,_date:parseDt(ev.DTSTART)||parseDt(ev.DTEND),_dateEnd:parseDt(ev.DTEND),_autoType:getType(ev),get _type(){return devoirTypesCache[this.UID]||this._autoType;},_title:cleanDevoirTitle(ev.SUMMARY||''),_courseCode:courseCode,_courseName:courseName,_casierUrl:bsUrls.casierUrl,_eventUrl:bsUrls.eventUrl};
   }).filter(e=>e._date).sort((a,b)=>a._date-b._date);
 
-  shownDevoirs=PAGE_SIZE;
-  shownSessions=PAGE_SIZE;
+  shownDevoirs=PAGE_SIZE;prevDevoirs=0;
+  shownSessions=PAGE_SIZE;prevSessions=0;
 
   hideLoading();
   document.getElementById('setup-card').style.display='none';
@@ -4511,6 +4675,7 @@ function processICS(txt) {
         const tags = sd.state?.group_tags;
         if (tags !== undefined) groupTagsCache = normalizeStateMap(tags);
         if (sd.state?.archived_courses !== undefined) archivedCoursesCache = normalizeStateMap(sd.state.archived_courses);
+        devoirTypesCache = normalizeStateMap(sd.state?.devoir_types);
         if (sd.dashboard_name && !AppMeta.customName) {
           AppMeta.customName = sd.dashboard_name;
           updateBrand();
@@ -4662,21 +4827,21 @@ function switchTab(tab) {
 function setFilter(btn,pane) {
   btn.closest('.filters').querySelectorAll('.chip[data-filter]').forEach(b=>b.classList.remove('active'));
   btn.classList.add('active');
-  if(pane==='devoirs'){filterDevoirs=btn.dataset.filter;filterDiscDevoirs='all';shownDevoirs=PAGE_SIZE;renderDevoirs();}
-  if(pane==='sessions'){filterSessions=btn.dataset.filter;filterDiscSessions='all';shownSessions=PAGE_SIZE;renderSessions();}
+  if(pane==='devoirs'){filterDevoirs=btn.dataset.filter;filterDiscDevoirs='all';shownDevoirs=PAGE_SIZE;prevDevoirs=0;renderDevoirs();}
+  if(pane==='sessions'){filterSessions=btn.dataset.filter;filterDiscSessions='all';shownSessions=PAGE_SIZE;prevSessions=0;renderSessions();}
 }
 // Réinitialise la pagination puis rafraîchit — utilisé par les toggles "Passés"/"Rendus"
 // pour que le changement de filtre soit toujours visible immédiatement
 function resetPaginationAndRender(pane) {
-  if (pane==='devoirs') { shownDevoirs=PAGE_SIZE; renderDevoirs(); }
-  if (pane==='sessions'){ shownSessions=PAGE_SIZE; renderSessions(); }
-  if (pane==='group')   { shownGroup=PAGE_SIZE; renderGroupList(); }
+  if (pane==='devoirs') { shownDevoirs=PAGE_SIZE;prevDevoirs=0; renderDevoirs(); }
+  if (pane==='sessions'){ shownSessions=PAGE_SIZE;prevSessions=0; renderSessions(); }
+  if (pane==='group')   { shownGroup=PAGE_SIZE;prevGroup=0; renderGroupList(); }
 }
 function setDisciplineFilter(pane,key,btn) {
   document.getElementById(`disc-filter-${pane}`).querySelectorAll('.chip').forEach(b=>b.classList.remove('active'));
   btn.classList.add('active');
-  if(pane==='devoirs'){filterDiscDevoirs=key;shownDevoirs=PAGE_SIZE;renderDevoirs();}
-  if(pane==='sessions'){filterDiscSessions=key;shownSessions=PAGE_SIZE;renderSessions();}
+  if(pane==='devoirs'){filterDiscDevoirs=key;shownDevoirs=PAGE_SIZE;prevDevoirs=0;renderDevoirs();}
+  if(pane==='sessions'){filterDiscSessions=key;shownSessions=PAGE_SIZE;prevSessions=0;renderSessions();}
 }
 function renderDisciplineChips(pane,items) {
   const container=document.getElementById(`disc-filter-${pane}`);
@@ -4757,7 +4922,7 @@ async function loadGroupCalendar(){
 async function fetchPrivateIcsGuest(url){
   let txt = null;
   // 1. Proxy local PHP (inutile en mode packagé : pas de serveur associé)
-  if (!IS_PACKAGED_APP) {
+  if (!IS_PACKAGED_APP && !IS_STATIC_HOST) {
     try {
       const r = await fetch(`${API_ORIGIN}/proxy.php?url=${encodeURIComponent(url)}`, {signal:AbortSignal.timeout(10000)});
       if (r.ok) { const t = await r.text(); if (t.includes('BEGIN:VCALENDAR')) txt = t; }
@@ -4770,19 +4935,8 @@ async function fetchPrivateIcsGuest(url){
       if (r.ok) { const t = await r.text(); if (t.includes('BEGIN:VCALENDAR')) txt = t; }
     } catch(_) {}
   }
-  // 3. Proxies publics (fallback web uniquement ; inutile en mode packagé)
-  if (!txt && !IS_PACKAGED_APP) {
-    for (const pFn of CORS_PROXIES) {
-      try {
-        const p = pFn(url);
-        const r = await fetch(p.url, {signal:AbortSignal.timeout(12000)});
-        if (!r.ok) continue;
-        const ct = r.headers.get('content-type') || '';
-        const body = p.isJson || ct.includes('json') ? ((await r.json()).contents || '') : await r.text();
-        if (body && body.includes('BEGIN:VCALENDAR')) { txt = body; break; }
-      } catch(_) {}
-    }
-  }
+  // 3. Proxys (perso puis publics ; web uniquement, inutile en mode packagé)
+  if (!txt && !IS_PACKAGED_APP) txt = await fetchIcsViaProxies(url);
   return txt;
 }
 
@@ -4794,7 +4948,7 @@ function processGroupICS(txt){
     _uid:ev.UID||`grp-${Math.random().toString(36).slice(2)}`,
     _teamsUrl:getMeetingUrl(ev),  // lien de réunion Teams/Virtual-room si présent
   })).filter(e=>e._date).sort((a,b)=>a._date-b._date);
-  shownGroup=PAGE_SIZE;
+  shownGroup=PAGE_SIZE;prevGroup=0;
   updateGroupBadge();renderGroupTab();
   renderDevoirs();   // rafraîchir les cartes devoir pour afficher les liens ateliers
   renderProgression(); // rafraîchir les cartes progression (option A) + atelier par matière
@@ -4925,14 +5079,14 @@ function setGroupTypeFilter(btn, type){
   btn.classList.add('active');
   filterGroupType=type;
   filterGroupDisc='all'; // reset disc filter
-  shownGroup=PAGE_SIZE;
+  shownGroup=PAGE_SIZE;prevGroup=0;
   renderGroupList();
 }
 function setGroupDiscFilter(name, btn){
   document.getElementById('disc-filter-groupe')?.querySelectorAll('.chip').forEach(b=>b.classList.remove('active'));
   btn.classList.add('active');
   filterGroupDisc=name;
-  shownGroup=PAGE_SIZE;
+  shownGroup=PAGE_SIZE;prevGroup=0;
   renderGroupList();
 }
 function renderGroupDisciplineChips(items){
@@ -4979,8 +5133,10 @@ function renderGroupList(){
 
   if(!all.length){el.innerHTML='<div class="state-box"><p>Aucun événement à afficher.</p></div>';return;}
 
-  const visible=all.slice(0,shownGroup);
-  const remaining=all.length-visible.length;
+  const now=new Date();
+  const win=pageWindow(all,e=>(e._dateEnd||e._date)<now,prevGroup,shownGroup);
+  const visible=win.visible;
+  const remaining=win.after;
 
   // Construire la liste de sujets pour le formulaire d'attribution
   const subjectMap={};
@@ -4989,13 +5145,13 @@ function renderGroupList(){
     if(d._courseCode&&!subjectMap[d._courseCode])subjectMap[d._courseCode]=d._courseName||d._courseCode;
     else if(!d._courseCode&&d._courseName&&!Object.values(subjectMap).includes(d._courseName))subjectMap[d._courseName]=d._courseName;
   });
-  const subjects=Object.entries(subjectMap).sort((a,b)=>a[0].localeCompare(b[0]));
+  const subjects=Object.entries(subjectMap).filter(([code,name])=>!isArchivedCourse(name)).sort((a,b)=>a[0].localeCompare(b[0]));
 
   el.innerHTML=visible.map((ev,i)=>{
     const ignored=isIgnored(ev._uid);
     const sub=detectSubgroup(ev);
     const tag=getGroupTag(ev._uid);
-    const isPast=getDays(ev._date)<0;
+    const isPast=(ev._dateEnd||ev._date)<new Date();
     const days=getDays(ev._date);
     const hasTime=ev._date&&(ev._date.getHours()+ev._date.getMinutes()>0);
     const timeStr=hasTime?fmtTime(ev._date):'–';
@@ -5110,6 +5266,7 @@ function renderGroupList(){
     </div>`;
   }).join('');
 
+  if(win.before>0)el.insertAdjacentHTML('afterbegin',showPrevBtnHtml(win.before,'group'));
   if(remaining>0){
     el.innerHTML+=`<button class="show-more" onclick="shownGroup+=PAGE_SIZE;renderGroupList()">
       <i class="ti ti-chevrons-down"></i> Afficher ${Math.min(remaining,PAGE_SIZE)} de plus (${remaining} restants)
@@ -5287,7 +5444,7 @@ function renderGroupWeekList(el,monday){
         const tagLabel=code?`<span style="font-size:10px;color:var(--c-violet);background:var(--bg-violet);padding:0 5px;border-radius:4px;white-space:nowrap;flex-shrink:0">${code}</span>`:'';
         const rendu=e._t==='devoir'&&effectivelyRendu(e);
         const renduMark=rendu?`<span style="font-size:10px;color:var(--c-green);flex-shrink:0"><i class="ti ti-check"></i></span>`:'';
-        const isPast=e._date&&getDays(e._date)<0;
+        const isPast=e._date&&(e._t==='devoir'?getDays(e._date)<0:(e._dateEnd||e._date)<new Date());
         const rowStyle=isPast?'opacity:.5':'';
         const titleStyle=rendu?'text-decoration:line-through':'';
         return`<div style="display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:0.5px solid var(--border);${rowStyle}">${pill}<span style="font-size:11px;color:var(--text2);white-space:nowrap">${t}${en}</span><span style="font-size:12px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${titleStyle}">${e._title||e._courseName||'—'}</span>${tagLabel}${renduMark}</div>`;
@@ -5502,8 +5659,9 @@ function renderDevoirs() {
     return;
   }
 
-  const visible=filtered.slice(0,shownDevoirs);
-  const remaining=filtered.length-visible.length;
+  const win=pageWindow(filtered,d=>getDays(d._date)<0,prevDevoirs,shownDevoirs);
+  const visible=win.visible;
+  const remaining=win.after;
 
   el.innerHTML=visible.map((ev,i)=>{
     const idx=allDevoirs.indexOf(ev);
@@ -5513,9 +5671,17 @@ function renderDevoirs() {
     const manualOnly=isRendu(ev.UID)&&!isPast;  // manually checked, not past
     const uc=urgColor(days),ub=urgBg(days);
 
-    const typePill=ev._type==='individuel'
-      ?`<span class="pill" style="background:var(--bg-indigo);color:var(--c-indigo)"><i class="ti ti-user"></i> Individuel</span>`
-      :`<span class="pill" style="background:var(--bg-green);color:var(--c-green)"><i class="ti ti-users"></i> Collectif</span>`;
+    // Pastille de type : cliquable (hors lecture seule) pour corriger une détection erronée
+    const isIndiv=ev._type==='individuel';
+    const typeStyle=isIndiv?'background:var(--bg-indigo);color:var(--c-indigo)':'background:var(--bg-green);color:var(--c-green)';
+    const typeInner=isIndiv?'<i class="ti ti-user"></i> Individuel':'<i class="ti ti-users"></i> Collectif';
+    const typeForced=isDevoirTypeForced(ev.UID);
+    const typePill=(Auth.readOnly||!ev.UID)
+      ?`<span class="pill" style="${typeStyle}">${typeInner}</span>`
+      :`<span class="pill pill-type" role="button" tabindex="0" style="${typeStyle}"
+          title="${typeForced?'Type modifié manuellement':'Type détecté automatiquement'} — cliquer pour passer en ${isIndiv?'collectif':'individuel'}"
+          onclick="event.stopPropagation();toggleDevoirType('${ev.UID.replace(/'/g,"\\'")}')"
+          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}">${typeInner}<i class="ti ${typeForced?'ti-pencil':'ti-switch-horizontal'}" style="opacity:.7"></i></span>`;
 
     const courseBlock=(ev._courseCode||ev._courseName)?`
       <div class="course-block">
@@ -5603,6 +5769,7 @@ function renderDevoirs() {
     </div>`;
   }).join('');
 
+  if(win.before>0)el.insertAdjacentHTML('afterbegin',showPrevBtnHtml(win.before,'devoirs'));
   if(remaining>0){
     el.innerHTML+=`<button class="show-more" onclick="shownDevoirs+=PAGE_SIZE;renderDevoirs()">
       <i class="ti ti-chevrons-down"></i> Afficher ${Math.min(remaining,PAGE_SIZE)} de plus (${remaining} restants)
@@ -5661,12 +5828,14 @@ function renderSessions() {
   const el=document.getElementById('sessions-list');
   if(!combined.length){el.innerHTML=`<div class="state-box"><i class="ti ti-video-off big-icon"></i><p>Aucune session à afficher.</p></div>`;return;}
 
-  const visible=combined.slice(0,shownSessions);
-  const remaining=combined.length-visible.length;
+  const now=new Date();
+  const win=pageWindow(combined,e=>(e._dateEnd||e._date)<now,prevSessions,shownSessions);
+  const visible=win.visible;
+  const remaining=win.after;
 
   el.innerHTML=visible.map((ev,i)=>{
     const days=getDays(ev._date);
-    const isPast=days<0;
+    const isPast=(ev._dateEnd||ev._date)<new Date();
     const hasTime=ev._date&&(ev._date.getHours()+ev._date.getMinutes()>0);
     const startStr=hasTime?fmtTime(ev._date):'–';
     const endStr=(hasTime&&ev._dateEnd)?fmtTime(ev._dateEnd):'';
@@ -5730,6 +5899,7 @@ function renderSessions() {
     </div>`;
   }).join('');
 
+  if(win.before>0)el.insertAdjacentHTML('afterbegin',showPrevBtnHtml(win.before,'sessions'));
   if(remaining>0){
     el.innerHTML+=`<button class="show-more" onclick="shownSessions+=PAGE_SIZE;renderSessions()">
       <i class="ti ti-chevrons-down"></i> Afficher ${Math.min(remaining,PAGE_SIZE)} de plus (${remaining} restants)

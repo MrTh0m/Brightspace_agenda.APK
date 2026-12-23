@@ -1,0 +1,3 @@
+Socle Android mis à jour (Capacitor 9) pour plus de stabilité et de sécurité.
+Nécessite désormais Android 8 ou plus récent.
+Affichage bord à bord sur les téléphones récents.
