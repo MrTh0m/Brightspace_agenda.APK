@@ -57,4 +57,4 @@ render.experimental.xml
 captures/
 .externalNativeBuild/
 .cxx/
-output.json
+output.json__pycache__/
