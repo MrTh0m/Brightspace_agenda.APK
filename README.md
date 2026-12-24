@@ -183,6 +183,10 @@ Section dans ⚙ Paramètres.
 - Payload widgets en v3 : ajout des champs code, intervenant, lien de réunion et statut « en cours »
 - Sept nouvelles ressources drawable pour les icônes de type d'événement
 
+### 3.1 · 24 décembre 2026 · Lien de partage reconnu au premier lancement
+- **Correctif** : en mode Serveur, coller le lien de partage complet suffit ; l'adresse du serveur et le token sont détectés automatiquement, quel que soit le champ utilisé
+- Le lien est accepté sans `https://` et avec un sous-dossier ; une adresse de serveur terminée par `/index.html` fonctionne aussi avec un mot de passe
+
 ### Hérité du dépôt web (fichier `index.html` partagé)
 - Archivage des matières terminées, tableau « Moyennes par matière », correctif de semaine ISO. Détail dans le README du dépôt web (`E:\GIT\Brightspace_agenda`)
 

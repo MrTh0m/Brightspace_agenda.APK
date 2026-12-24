@@ -1,3 +1,2 @@
-Socle Android mis à jour (Capacitor 9) pour plus de stabilité et de sécurité.
-Nécessite désormais Android 8 ou plus récent.
-Affichage bord à bord sur les téléphones récents.
+Lien de partage : colle-le en entier au premier lancement, le serveur et le token sont détectés automatiquement.
+Les adresses de serveur terminées par /index.html sont acceptées.
