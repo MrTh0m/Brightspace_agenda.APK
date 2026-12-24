@@ -194,7 +194,7 @@ Section dans ⚙ Paramètres.
 
 Le workflow [`Android`](.github/workflows/android.yml) construit l'application sur GitHub, sans poste de développement :
 
-- chaque pull request et chaque push sur `master` produit un **APK de debug**, téléchargeable dans les artefacts du build ;
+- chaque pull request et chaque push sur `master` compile un **APK de debug** pour vérifier que l'application se construit ; il n'est pas conservé, car les artefacts d'un dépôt public sont téléchargeables par tout compte GitHub ;
 - sur `master` (ou lancé à la main depuis l'onglet *Actions*), si la clé d'importation est dans les secrets du dépôt, il produit l'**AAB et l'APK signés** pour le Play Store, après avoir vérifié que le certificat est bien celui déclaré dans la Play Console.
 
 Sur `master`, chaque nouveau `versionName` crée aussi une **Release GitHub en brouillon** `vX.Y` avec l'AAB et l'APK signés. Un brouillon n'est visible que des membres du dépôt : l'application est payante, ne publie pas ces releases.
