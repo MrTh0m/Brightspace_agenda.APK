@@ -1,10 +1,13 @@
 # Build Android de l'application, sans poste de développement.
 #
 # - Chaque pull request (Dependabot comprise) et chaque push sur master :
-#   APK de debug, non signé pour le Play Store, en artefact du build.
+#   compilation d'un APK de debug, pour vérifier que l'application se construit.
 # - Push sur master ou lancement manuel, quand la clé d'importation est
 #   dans les secrets du dépôt : AAB et APK de release signés, avec contrôle
 #   de l'empreinte du certificat.
+#
+# Ne pas ajouter d'actions/upload-artifact avec un APK ou un AAB : le dépôt est
+# public, tout compte GitHub pourrait télécharger l'application payante.
 #
 # Secrets (Settings > Secrets and variables > Actions > Secrets) :
 #   ANDROID_KEYSTORE_BASE64   le fichier de la clé d'importation, en base64
@@ -73,11 +76,6 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
-      - uses: actions/upload-artifact@v7
-        with:
-          name: brightspace-agenda-debug-${{ github.sha }}
-          path: android/app/build/outputs/apk/debug/*.apk
-          retention-days: 14
 
   release:
     name: AAB et APK signés
@@ -147,14 +145,6 @@ jobs:
             echo "::error::Le certificat ne correspond pas à la clé d'importation déclarée dans la Play Console."
             exit 1
           fi
-      - uses: actions/upload-artifact@v7
-        if: env.HAS_KEY == 'true'
-        with:
-          name: brightspace-agenda-release-${{ github.sha }}
-          path: |
-            android/app/build/outputs/bundle/release/*.aab
-            android/app/build/outputs/apk/release/*.apk
-          retention-days: 30
       - name: Release en brouillon
         id: draft
         if: env.HAS_KEY == 'true' && github.ref == 'refs/heads/master'
