@@ -279,6 +279,6 @@ Secrets attendus : `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDR
 
 ## 📄 Licence
 
-MIT License — Copyright (c) 2025 MrTh0m
+MIT License — Copyright (c) 2025 Nidobyte
 
 Compatible avec tout établissement utilisant Brightspace by D2L.
